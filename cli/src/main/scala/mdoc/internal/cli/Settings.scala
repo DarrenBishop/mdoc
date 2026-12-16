@@ -55,6 +55,18 @@ case class Settings(
     @ExtraName("w")
     watch: Boolean = false,
     @Description(
+      "Only effective together with --watch. Selects which input files are (re-)generated when the " +
+        "watch session starts. Changes detected after start-up are always re-generated regardless of this mode. " +
+        "'all' (the default) generates every input file, matching the historical behaviour. " +
+        "'changed' generates only files whose output is missing or older than the input. " +
+        "'new' generates only files that have no output yet. " +
+        "'failed' generates only files that failed to generate in the previous run. " +
+        "The non-'all' modes speed up restarts while actively editing documentation; the author remains " +
+        "responsible for a full, clean build (watch-mode 'all', or a run without --watch) before publishing."
+    )
+    @ExtraName("m")
+    watchMode: WatchMode = WatchMode.All,
+    @Description(
       "Instead of generating a new site, report an error if generating the site would produce a diff " +
         "against an existing site. Useful for asserting in CI that a site is up-to-date."
     )

@@ -8,6 +8,7 @@ import mdoc.Reporter
 import mdoc.internal.BuildInfo
 import mdoc.internal.io.IO
 import mdoc.internal.io.MdocFileListener
+import mdoc.internal.io.WatchState
 import mdoc.internal.livereload.LiveReload
 import mdoc.internal.livereload.UndertowLiveReload
 import mdoc.internal.markdown.DocumentLinks
@@ -37,6 +38,11 @@ final class MainOps(
   def reporter: Reporter = context.reporter
 
   private var livereload: Option[LiveReload] = None
+  // Tracks, across --watch restarts, which inputs last failed to generate.
+  // Only populated while file watching, so ordinary and --check runs never
+  // write a state file. See WatchState and --watch-mode failed.
+  private var watchState: Option[WatchState] = None
+
   private def startLivereload(): Unit = {
     if (settings.noLivereload) ()
     else {
@@ -177,6 +183,35 @@ final class MainOps(
     exitLint
   }
 
+  /** Generate the subset of inputs chosen by --watch-mode when a watch session starts. Every change
+    * detected afterwards is still re-generated regardless of the mode; see [[WatchStartup]].
+    */
+  def generateWatchStartup(): Exit = {
+    val allInputs = IO.inputFiles(settings).sorted
+    val files = WatchStartup.selectStartupFiles(
+      settings.watchMode,
+      allInputs,
+      watchState.map(_.failedFiles).getOrElse(Set.empty)
+    )
+    val timer = new Timer()
+    val n = files.length
+    compilingFiles(n)
+    val exit = files.foldLeft(Exit.success) { case (accum, file) =>
+      val errorsBefore = reporter.errorCount
+      val fileExit = handleFile(file)
+      watchState.foreach(_.record(file.inputFile, reporter.errorCount > errorsBefore))
+      accum.merge(fileExit)
+    }
+    val exitLint = exit.merge(lint())
+    if (allInputs.isEmpty) {
+      reporter.error(s"no input files: ${settings.in}")
+    } else {
+      compiledFiles(n, timer)
+    }
+    watchState.foreach(_.persist())
+    exitLint
+  }
+
   def run(): Exit = {
     settings.out.foreach { out =>
       if (settings.cleanTarget && Files.exists(out.toNIO)) {
@@ -186,7 +221,13 @@ final class MainOps(
     if (settings.watch) {
       startLivereload()
     }
-    val isOk = generateCompleteSite()
+    if (settings.isFileWatching) {
+      // Loaded after a possible --clean-target so a wiped site drops its state.
+      watchState = WatchState.create(settings)
+    }
+    val isOk =
+      if (settings.isFileWatching) generateWatchStartup()
+      else generateCompleteSite()
     if (settings.isFileWatching) {
       waitingForFileChanges()
       runFileWatcher()
@@ -213,7 +254,12 @@ final class MainOps(
             reporter.reset()
             val timer = new Timer()
             compilingFiles(1)
+            val errorsBefore = reporter.errorCount
             handleFile(inputFile)
+            watchState.foreach { state =>
+              state.record(inputFile.inputFile, reporter.errorCount > errorsBefore)
+              state.persist()
+            }
             lint()
             compiledFiles(1, timer)
             waitingForFileChanges()
@@ -277,6 +323,11 @@ object MainOps {
             if (ctx.settings.noLinkHygiene && ctx.settings.checkLinkHygiene) {
               reporter.warning(
                 "--no-link-hygiene and --check-link-hygiene are mutually exclusive. Link hygiene is disabled."
+              )
+            }
+            if (ctx.settings.watchMode != WatchMode.All && !ctx.settings.isFileWatching) {
+              reporter.warning(
+                "--watch-mode has no effect without --watch; all input files will be generated."
               )
             }
             if (ctx.settings.verbose) {

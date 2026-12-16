@@ -221,6 +221,42 @@ performance.
 +  --watch
 ```
 
+### Faster watch start-up with `--watch-mode`
+
+By default, every `--watch` session begins by re-generating **all** input files
+before it starts listening for changes. When you restart the watcher only to
+pick up changes in the underlying Scala code or library dependencies (not the
+markdown itself), re-generating the whole site can be slow, and re-running
+non-idempotent documents can surface spurious errors.
+
+Use `--watch-mode` to limit what is generated **at start-up**. Changes detected
+after start-up are always re-generated regardless of the mode:
+
+| Mode             | Generated at start-up                                            |
+| ---------------- | ---------------------------------------------------------------- |
+| `all` (default)  | Every input file — the historical behaviour.                     |
+| `changed`        | Files whose output is missing or older than the input (includes `new`). |
+| `new`            | Files that have no output yet.                                   |
+| `failed`         | Files that failed to generate in the previous run.               |
+
+```diff
+ coursier launch org.scalameta:mdoc_@SCALA_BINARY_VERSION@:@VERSION@ -- \
+   --watch \
++  --watch-mode failed
+```
+
+With sbt, pass it through `mdocExtraArguments` (or on the task line):
+
+```scala
+mdocExtraArguments := Seq("--watch-mode", "changed")
+```
+
+`--watch-mode failed` remembers which files failed between restarts in a small
+`.mdoc.watch-state` file next to the generated site, so you can iterate on just
+the broken documents. These modes are a convenience for active authoring: the
+author remains responsible for a full, clean build — `--watch-mode all`, or a
+run without `--watch` — before publishing.
+
 ### Help
 
 Use `--help` to learn more how to use the command-line interface.

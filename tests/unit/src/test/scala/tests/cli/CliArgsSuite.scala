@@ -5,6 +5,7 @@ import mdoc.internal.cli.Feedback
 import munit.FunSuite
 import scala.meta.internal.io.PathIO
 import mdoc.internal.cli.Settings
+import mdoc.internal.cli.WatchMode
 import mdoc.internal.io.ConsoleReporter
 import scala.meta.io.AbsolutePath
 import cats.instances.set
@@ -117,6 +118,38 @@ class CliArgsSuite extends FunSuite {
     List(tmpFile.toString, tmpDirectory.toString),
     onSuccess = conf => assertEquals(conf.propertyFileName, Settings.defaultPropertyFileName)
   )
+
+  checkOK(
+    "watch-mode default is all",
+    List(tmpFile.toString),
+    onSuccess = settings => assertEquals(settings.watchMode, WatchMode.All: WatchMode)
+  )
+
+  checkOK(
+    "watch-mode long name",
+    List("--watch-mode", "changed", tmpFile.toString),
+    onSuccess = settings => assertEquals(settings.watchMode, WatchMode.Changed: WatchMode)
+  )
+
+  checkOK(
+    "watch-mode short name",
+    List("-m", "failed", tmpFile.toString),
+    onSuccess = settings => assertEquals(settings.watchMode, WatchMode.Failed: WatchMode)
+  )
+
+  test("watch-mode rejects unknown value") {
+    val configured = Settings.fromCliArgs(
+      List("--watch-mode", "nonsense", tmpFile.toString),
+      PathIO.workingDirectory.toNIO
+    )
+    assert(configured.toEither.isLeft, clues(configured))
+    val message = configured.toEither.left.toOption.get.toString()
+    assert(
+      message.contains("unknown watch mode 'nonsense'"),
+      clues(message)
+    )
+    assert(message.contains("all, changed, new, failed"), clues(message))
+  }
 
   checkOK(
     "relative-by-cwd",
